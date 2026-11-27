@@ -4,12 +4,10 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "next build",
+    "build": "node scripts/build-cloudflare.js",
+    "build:next": "next build",
     "start": "next start",
     "lint": "eslint",
-    "build:worker": "opennextjs-cloudflare build",
-    "preview": "opennextjs-cloudflare build && wrangler dev",
-    "deploy": "opennextjs-cloudflare build && wrangler deploy",
     "test:math": "node scripts/test-math.js",
     "test:levels": "node scripts/test-levels.js",
     "test:connection": "node scripts/test-connection.js"
