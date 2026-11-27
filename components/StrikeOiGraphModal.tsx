@@ -359,12 +359,6 @@ export function StrikeOiGraphModal({
   const activeCeY = activePoint ? scaleY(activeCeVal) : null;
   const activePeY = activePoint ? scaleY(activePeVal) : null;
 
-  // Last points for dynamic callout labels
-  const lastPoint = points[points.length - 1];
-  const lastCeY = lastPoint ? scaleY(lastPoint.ceChgOi) : 0;
-  const lastPeY = lastPoint ? scaleY(lastPoint.peChgOi) : 0;
-  const lastX = lastPoint ? scaleX(lastPoint.minuteOfDay || sessionEndMin) : 0;
-
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/85 backdrop-blur-md transition-opacity duration-200 overflow-y-auto"
@@ -704,83 +698,6 @@ export function StrikeOiGraphModal({
                 />
               );
             })}
-
-            {/* VISUAL CALLOUT ARROWS & LABELS (Matching Screenshot Style) */}
-            {lastPoint && (
-              <g>
-                {/* Arrow & Label for Call Side OI (Green) */}
-                <g transform={`translate(${Math.min(chartWidth - 105, lastX - 10)}, ${Math.max(paddingTop + 15, Math.min(chartHeight - paddingBottom - 45, lastCeY - 12))})`}>
-                  <line
-                    x1={0}
-                    y1={12}
-                    x2={-15}
-                    y2={12}
-                    stroke="#10b981"
-                    strokeWidth={1.5}
-                    strokeDasharray="2 2"
-                  />
-                  <polygon
-                    points="-15,12 -8,8 -8,16"
-                    fill="#10b981"
-                  />
-                  <rect
-                    x={4}
-                    y={0}
-                    width={95}
-                    height={24}
-                    rx={6}
-                    fill="#052e16"
-                    stroke="#10b981"
-                    strokeWidth={1.2}
-                    className="drop-shadow-md"
-                  />
-                  <text
-                    x={51}
-                    y={16}
-                    textAnchor="middle"
-                    className="text-[10px] font-sans font-black select-none fill-emerald-300"
-                  >
-                    Call Chg OI 📈
-                  </text>
-                </g>
-
-                {/* Arrow & Label for Put Side Chg in OI (Red) */}
-                <g transform={`translate(${Math.min(chartWidth - 105, lastX - 10)}, ${Math.max(paddingTop + 45, Math.min(chartHeight - paddingBottom - 15, lastPeY + 12))})`}>
-                  <line
-                    x1={0}
-                    y1={12}
-                    x2={-15}
-                    y2={12}
-                    stroke="#f43f5e"
-                    strokeWidth={1.5}
-                    strokeDasharray="2 2"
-                  />
-                  <polygon
-                    points="-15,12 -8,8 -8,16"
-                    fill="#f43f5e"
-                  />
-                  <rect
-                    x={4}
-                    y={0}
-                    width={95}
-                    height={24}
-                    rx={6}
-                    fill="#450a0a"
-                    stroke="#f43f5e"
-                    strokeWidth={1.2}
-                    className="drop-shadow-md"
-                  />
-                  <text
-                    x={51}
-                    y={16}
-                    textAnchor="middle"
-                    className="text-[10px] font-sans font-black select-none fill-rose-300"
-                  >
-                    Put Chg OI 📉
-                  </text>
-                </g>
-              </g>
-            )}
 
             {/* INTERACTIVE HOVER SCRUBBER CROSSHAIR & TOOLTIP */}
             {hoveredIndex !== null && activePoint && activeHoverX !== null && activeCeY !== null && activePeY !== null && (

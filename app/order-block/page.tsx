@@ -153,33 +153,43 @@ export default function OrderBlockLiquidityPage() {
 
   // Filtered signals based on search query and exchange (sector is already fetched from backend)
   const filteredBullishSignals = useMemo(() => {
-    return bullishOpportunities.filter((sig) => {
-      if (searchQuery.trim().length > 0) {
-        const q = searchQuery.toLowerCase();
-        const matchesSym = sig.stock.symbol.toLowerCase().includes(q);
-        const matchesName = sig.stock.companyName.toLowerCase().includes(q);
-        if (!matchesSym && !matchesName) return false;
-      }
+    const list = bullishOpportunities.filter((sig) => {
       if (selectedExchange !== 'ALL' && sig.stock.exchange !== selectedExchange && sig.stock.exchange !== 'BOTH') {
         return false;
       }
       return true;
     });
+
+    if (searchQuery.trim().length > 0) {
+      const q = searchQuery.toLowerCase();
+      const matches = list.filter((sig) => {
+        const matchesSym = sig.stock.symbol.toLowerCase().includes(q);
+        const matchesName = sig.stock.companyName.toLowerCase().includes(q);
+        return matchesSym || matchesName;
+      });
+      if (matches.length > 0) return matches;
+    }
+    return list;
   }, [bullishOpportunities, searchQuery, selectedExchange]);
 
   const filteredBearishSignals = useMemo(() => {
-    return bearishOpportunities.filter((sig) => {
-      if (searchQuery.trim().length > 0) {
-        const q = searchQuery.toLowerCase();
-        const matchesSym = sig.stock.symbol.toLowerCase().includes(q);
-        const matchesName = sig.stock.companyName.toLowerCase().includes(q);
-        if (!matchesSym && !matchesName) return false;
-      }
+    const list = bearishOpportunities.filter((sig) => {
       if (selectedExchange !== 'ALL' && sig.stock.exchange !== selectedExchange && sig.stock.exchange !== 'BOTH') {
         return false;
       }
       return true;
     });
+
+    if (searchQuery.trim().length > 0) {
+      const q = searchQuery.toLowerCase();
+      const matches = list.filter((sig) => {
+        const matchesSym = sig.stock.symbol.toLowerCase().includes(q);
+        const matchesName = sig.stock.companyName.toLowerCase().includes(q);
+        return matchesSym || matchesName;
+      });
+      if (matches.length > 0) return matches;
+    }
+    return list;
   }, [bearishOpportunities, searchQuery, selectedExchange]);
 
   // Leading & Lagging Sectors
@@ -227,6 +237,7 @@ export default function OrderBlockLiquidityPage() {
         onSearchChange={setSearchQuery}
         selectedExchange={selectedExchange}
         onExchangeChange={setSelectedExchange}
+        onSelectStock={handleSelectStock}
       />
 
       {/* Main View Area: Flow Terminal or Detailed Analysis */}
@@ -247,7 +258,7 @@ export default function OrderBlockLiquidityPage() {
             <SectorFlowList
               sectors={sectors}
               selectedSector={selectedSector}
-              onSelectSector={(sec) => setSelectedSector(sec)}
+              onSelectSector={handleSelectSector}
             />
 
             {/* Center Panel: Institutional Market Flow Wave Visualization */}

@@ -1,8 +1,8 @@
 'use client';
 
-import React from 'react';
-import { ArrowUpRight, ArrowDownRight, Compass, Search, Filter } from 'lucide-react';
-import { SectorScreeningSummary } from '@/lib/institutional/types';
+import React, { useState, useEffect, useRef } from 'react';
+import { ArrowUpRight, ArrowDownRight, Search, X, Loader2, Building, ChevronRight } from 'lucide-react';
+import { SectorScreeningSummary, StockMasterItem } from '@/lib/institutional/types';
 
 interface TopMarketFlowHeaderProps {
   leadingSector?: SectorScreeningSummary | null;
@@ -14,6 +14,7 @@ interface TopMarketFlowHeaderProps {
   onSearchChange: (query: string) => void;
   selectedExchange: 'ALL' | 'NSE' | 'BSE';
   onExchangeChange: (ex: 'ALL' | 'NSE' | 'BSE') => void;
+  onSelectStock?: (stock: StockMasterItem) => void;
   onOpenSearchModal?: () => void;
 }
 
@@ -27,7 +28,106 @@ export function TopMarketFlowHeader({
   onSearchChange,
   selectedExchange,
   onExchangeChange,
+  onSelectStock,
 }: TopMarketFlowHeaderProps) {
+  const [dropdownOpen, setDropdownOpen] = useState(false);
+  const [searchResults, setSearchResults] = useState<StockMasterItem[]>([]);
+  const [isSearching, setIsSearching] = useState(false);
+  const [highlightedIndex, setHighlightedIndex] = useState(0);
+
+  const searchBoxRef = useRef<HTMLDivElement>(null);
+
+  // Debounced live search across all 5,720+ stocks master
+  useEffect(() => {
+    if (!searchQuery.trim()) {
+      setSearchResults([]);
+      setDropdownOpen(false);
+      return;
+    }
+
+    let active = true;
+    setIsSearching(true);
+    const timer = setTimeout(async () => {
+      try {
+        const qParams = new URLSearchParams();
+        qParams.set('query', searchQuery.trim());
+        if (selectedExchange !== 'ALL') qParams.set('exchange', selectedExchange);
+
+        const res = await fetch(`/api/institutional/scanner?${qParams.toString()}`);
+        const data = await res.json();
+        if (active && data.success && Array.isArray(data.searchedStocks)) {
+          setSearchResults(data.searchedStocks.slice(0, 10));
+          setDropdownOpen(data.searchedStocks.length > 0);
+          setHighlightedIndex(0);
+        }
+      } catch (err) {
+        console.error('Search fetch error:', err);
+      } finally {
+        if (active) setIsSearching(false);
+      }
+    }, 150);
+
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [searchQuery, selectedExchange]);
+
+  // Handle outside click to close dropdown
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (searchBoxRef.current && !searchBoxRef.current.contains(e.target as Node)) {
+        setDropdownOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
+  const handleSelect = (stock: StockMasterItem) => {
+    setDropdownOpen(false);
+    onSearchChange('');
+    if (onSelectStock) {
+      onSelectStock(stock);
+    }
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (!dropdownOpen || searchResults.length === 0) {
+      if (e.key === 'Enter' && searchQuery.trim()) {
+        // Try fallback selection if exact symbol
+        const sym = searchQuery.trim().toUpperCase();
+        onSelectStock?.({
+          id: sym,
+          symbol: sym,
+          companyName: sym,
+          exchange: selectedExchange === 'BSE' ? 'BSE' : 'NSE',
+          isin: '',
+          sector: 'Equities',
+          industry: 'Diversified',
+          marketCapCategory: 'MID',
+          instrumentKeyNSE: `NSE_EQ|${sym}`,
+        });
+        setDropdownOpen(false);
+      }
+      return;
+    }
+
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setHighlightedIndex((prev) => (prev + 1) % searchResults.length);
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setHighlightedIndex((prev) => (prev - 1 + searchResults.length) % searchResults.length);
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      if (searchResults[highlightedIndex]) {
+        handleSelect(searchResults[highlightedIndex]);
+      }
+    } else if (e.key === 'Escape') {
+      setDropdownOpen(false);
+    }
+  };
   // Generate sample distribution dots for the visual timeline meter
   const meterDots = [
     { pos: 10, val: -3.8, active: false },
@@ -107,16 +207,85 @@ export function TopMarketFlowHeader({
 
       {/* Center/Right: Stock Search & Exchange Switcher */}
       <div className="flex items-center gap-2 w-full xl:w-auto justify-between xl:justify-end">
-        {/* Search Input */}
-        <div className="relative flex-1 sm:w-64 xl:w-72">
-          <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => onSearchChange(e.target.value)}
-            placeholder="Search 5,700+ NSE/BSE stocks..."
-            className="w-full bg-[#0a0f1c] border border-slate-800 text-slate-200 text-xs rounded-lg pl-9 pr-3 py-1.5 focus:outline-none focus:border-cyan-500 font-sans transition-all placeholder:text-slate-500"
-          />
+        {/* Broker-Grade Autocomplete Search Input */}
+        <div ref={searchBoxRef} className="relative flex-1 sm:w-72 xl:w-80">
+          <div className="relative">
+            <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => onSearchChange(e.target.value)}
+              onKeyDown={handleKeyDown}
+              onFocus={() => {
+                if (searchQuery.trim() && searchResults.length > 0) setDropdownOpen(true);
+              }}
+              placeholder="Search 5,700+ NSE/BSE stocks (e.g. TATAMOTORS, SBI, DMART)..."
+              className="w-full bg-[#0a0f1c] border border-slate-800 text-slate-200 text-xs rounded-lg pl-9 pr-8 py-1.5 focus:outline-none focus:border-cyan-500 font-sans transition-all placeholder:text-slate-500 shadow-inner"
+            />
+            {isSearching ? (
+              <Loader2 className="w-3.5 h-3.5 absolute right-2.5 top-1/2 -translate-y-1/2 text-cyan-400 animate-spin" />
+            ) : searchQuery.trim() ? (
+              <button
+                onClick={() => {
+                  onSearchChange('');
+                  setDropdownOpen(false);
+                }}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            ) : null}
+          </div>
+
+          {/* Autocomplete Dropdown matching Zerodha / Groww / Dhan */}
+          {dropdownOpen && searchResults.length > 0 && (
+            <div className="absolute top-full left-0 right-0 mt-1.5 bg-[#070b14] border border-slate-700/80 rounded-xl shadow-2xl z-50 overflow-hidden divide-y divide-slate-800/80 animate-in fade-in duration-150 backdrop-blur-md">
+              <div className="px-3 py-1.5 bg-slate-900/90 flex items-center justify-between text-[10px] text-slate-400 font-sans border-b border-slate-800">
+                <span className="font-semibold text-slate-300">NSE & BSE LISTED EQUITIES</span>
+                <span className="font-mono text-cyan-400">↑↓ to navigate, Enter to open</span>
+              </div>
+              <div className="max-h-72 overflow-y-auto custom-scrollbar">
+                {searchResults.map((stk, idx) => (
+                  <div
+                    key={`${stk.exchange}-${stk.symbol}-${idx}`}
+                    onClick={() => handleSelect(stk)}
+                    className={`px-3 py-2 flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                      idx === highlightedIndex
+                        ? 'bg-cyan-950/70 border-l-2 border-cyan-400 text-white'
+                        : 'hover:bg-slate-800/60 text-slate-300'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2 overflow-hidden">
+                      <span className="font-mono font-bold text-xs text-white">
+                        {stk.symbol}
+                      </span>
+                      <span
+                        className={`text-[9px] font-bold px-1.5 py-0.2 rounded border ${
+                          stk.exchange === 'NSE'
+                            ? 'bg-blue-950 text-blue-300 border-blue-700/60'
+                            : stk.exchange === 'BSE'
+                            ? 'bg-amber-950 text-amber-300 border-amber-700/60'
+                            : 'bg-indigo-950 text-indigo-300 border-indigo-700/60'
+                        }`}
+                      >
+                        {stk.exchange}
+                      </span>
+                      <span className="text-[11px] text-slate-400 truncate max-w-[150px] sm:max-w-[180px]">
+                        {stk.companyName}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="text-[10px] text-slate-400 font-medium hidden sm:inline">
+                        {stk.sector}
+                      </span>
+                      <ChevronRight className="w-3.5 h-3.5 text-slate-500" />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Exchange Filter */}

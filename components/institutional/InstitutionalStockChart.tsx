@@ -215,25 +215,47 @@ export default function InstitutionalStockChart({
   useEffect(() => {
     if (!candleSeriesRef.current || !volumeSeriesRef.current || candleData.length === 0) return;
 
-    const formattedCandles = candleData.map((c) => ({
-      time: typeof c.time === 'number' && c.time > 2000000000 ? Math.floor(c.time / 1000) : c.time,
-      open: c.open,
-      high: c.high,
-      low: c.low,
-      close: c.close,
-    }));
+    // Filter, deduplicate, and sort ascending by time for lightweight-charts
+    const seenTimes = new Set<number>();
+    const formattedCandles: { time: any; open: number; high: number; low: number; close: number }[] = [];
+    const formattedVolume: { time: any; value: number; color: string }[] = [];
 
-    const formattedVolume = candleData.map((c) => ({
-      time: typeof c.time === 'number' && c.time > 2000000000 ? Math.floor(c.time / 1000) : c.time,
-      value: c.volume,
-      color: c.close >= c.open ? 'rgba(16, 185, 129, 0.35)' : 'rgba(244, 63, 94, 0.35)',
-    }));
+    // First sort raw input by timestamp
+    const sortedRaw = [...candleData].sort((a, b) => {
+      const ta = typeof a.time === 'number' && a.time > 2000000000 ? Math.floor(a.time / 1000) : a.time;
+      const tb = typeof b.time === 'number' && b.time > 2000000000 ? Math.floor(b.time / 1000) : b.time;
+      return ta - tb;
+    });
 
-    candleSeriesRef.current.setData(formattedCandles);
-    volumeSeriesRef.current.setData(formattedVolume);
+    for (const c of sortedRaw) {
+      const t = typeof c.time === 'number' && c.time > 2000000000 ? Math.floor(c.time / 1000) : c.time;
+      if (!seenTimes.has(t) && typeof c.open === 'number' && !isNaN(c.open) && c.open > 0) {
+        seenTimes.add(t);
+        formattedCandles.push({
+          time: t,
+          open: Number(c.open.toFixed(2)),
+          high: Number(c.high.toFixed(2)),
+          low: Number(c.low.toFixed(2)),
+          close: Number(c.close.toFixed(2)),
+        });
+        formattedVolume.push({
+          time: t,
+          value: Number(c.volume) || 0,
+          color: c.close >= c.open ? 'rgba(16, 185, 129, 0.45)' : 'rgba(244, 63, 94, 0.45)',
+        });
+      }
+    }
 
-    if (chartInstanceRef.current) {
-      chartInstanceRef.current.timeScale().fitContent();
+    if (formattedCandles.length > 0) {
+      try {
+        candleSeriesRef.current.setData(formattedCandles as any);
+        volumeSeriesRef.current.setData(formattedVolume as any);
+        if (chartInstanceRef.current) {
+          chartInstanceRef.current.timeScale().fitContent();
+        }
+      } catch (err) {
+        console.error('Lightweight-charts setData error:', err);
+      }
     }
   }, [candleData]);
 

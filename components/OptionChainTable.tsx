@@ -322,6 +322,7 @@ export function OptionChainTable({
   // Auto-refresh Option Chain Interval (Default: 60s / 1 min as per user request)
   const [autoRefreshInterval, setAutoRefreshInterval] = useState<number>(60);
   const [countdown, setCountdown] = useState<number>(60);
+  const [resetKey, setResetKey] = useState<number>(0);
   const isLoadingRef = useRef(isLoading);
   isLoadingRef.current = isLoading;
   const onRefreshRef = useRef(onRefresh);
@@ -329,7 +330,7 @@ export function OptionChainTable({
 
   const handleSetAutoRefresh = useCallback((sec: number) => {
     setAutoRefreshInterval(sec);
-    setCountdown(sec);
+    setResetKey((prev) => prev + 1);
   }, []);
 
   // Auto-refresh countdown timer effect (ticking every 1s when tab is visible)
@@ -337,32 +338,27 @@ export function OptionChainTable({
     if (autoRefreshInterval <= 0) return;
 
     setCountdown(autoRefreshInterval);
+    let remaining = autoRefreshInterval;
 
     const timer = setInterval(() => {
       if (typeof document !== "undefined" && document.visibilityState === "hidden") {
         return;
       }
 
-      setCountdown((prev) => {
-        if (prev <= 1) {
-          if (!isLoadingRef.current) {
-            onRefreshRef.current();
-          }
-          return autoRefreshInterval;
+      remaining -= 1;
+      if (remaining <= 0) {
+        remaining = autoRefreshInterval;
+        setCountdown(autoRefreshInterval);
+        if (!isLoadingRef.current) {
+          onRefreshRef.current();
         }
-        return prev - 1;
-      });
+      } else {
+        setCountdown(remaining);
+      }
     }, 1000);
 
     return () => clearInterval(timer);
-  }, [autoRefreshInterval]);
-
-  // Reset countdown whenever underlyingKey or selectedExpiry changes
-  useEffect(() => {
-    if (autoRefreshInterval > 0) {
-      setCountdown(autoRefreshInterval);
-    }
-  }, [underlyingKey, selectedExpiry, autoRefreshInterval]);
+  }, [autoRefreshInterval, underlyingKey, selectedExpiry, resetKey]);
 
   // Close popups if underlying or expiry changes
   useEffect(() => {
@@ -533,11 +529,9 @@ export function OptionChainTable({
   // Manual refresh handler: triggers onRefresh, resets auto-refresh countdown, and centers ATM
   const handleManualRefresh = useCallback(() => {
     onRefresh();
-    if (autoRefreshInterval > 0) {
-      setCountdown(autoRefreshInterval);
-    }
+    setResetKey((prev) => prev + 1);
     setTimeout(() => centerAtmRow("smooth"), 350);
-  }, [onRefresh, autoRefreshInterval, centerAtmRow]);
+  }, [onRefresh, centerAtmRow]);
 
   // Maximum OI to scale visual OI depth bars
   const maxStrikeOi = React.useMemo(() => {

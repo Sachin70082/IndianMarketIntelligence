@@ -7,6 +7,11 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
+    "pages:build": "npx @cloudflare/next-on-pages",
+    "pages:preview": "npm run pages:build && wrangler pages dev .vercel/output/static",
+    "pages:deploy": "npm run pages:build && wrangler pages deploy .vercel/output/static",
+    "open-next:build": "npx @opennextjs/cloudflare build",
+    "deploy": "wrangler deploy",
     "test:math": "node scripts/test-math.js",
     "test:levels": "node scripts/test-levels.js",
     "test:connection": "node scripts/test-connection.js"
@@ -15,7 +20,7 @@
     "@types/ws": "^8.18.2",
     "lightweight-charts": "^5.2.1",
     "lucide-react": "^1.61.0",
-    "next": "16.4.3",
+    "next": "16.4.6",
     "protobufjs": "^8.8.1",
     "react": "19.3.0",
     "react-dom": "19.3.0",
@@ -23,13 +28,15 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@cloudflare/next-on-pages": "^1.13.8",
     "@tailwindcss/turbopack": "^4",
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^9",
-    "eslint-config-next": "16.4.3",
+    "eslint-config-next": "16.4.6",
     "tailwindcss": "^4",
-    "typescript": "^5"
+    "typescript": "^5",
+    "wrangler": "^3.114.0"
   }
 }

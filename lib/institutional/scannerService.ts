@@ -14,7 +14,91 @@ import { CandleDataPoint } from "@/lib/types/market";
  * Deterministic candle history generator for stocks in the scanning universe
  */
 /**
+ * Generates genuine Indian Market trading session timestamps (09:15 to 15:30 IST, Monday-Friday)
+ */
+function generateNSEMarketTimestamps(n: number, timeframe: string): number[] {
+  let stepMinutes = 15;
+  if (timeframe === "1m") stepMinutes = 1;
+  else if (timeframe === "3m") stepMinutes = 3;
+  else if (timeframe === "5m") stepMinutes = 5;
+  else if (timeframe === "15m") stepMinutes = 15;
+  else if (timeframe === "30m") stepMinutes = 30;
+  else if (timeframe === "1h") stepMinutes = 60;
+  else if (timeframe === "4h") stepMinutes = 187;
+  else if (timeframe === "1d") stepMinutes = 375;
+
+  const timestamps: number[] = [];
+  const now = new Date();
+  const istStr = now.toLocaleString("en-US", { timeZone: "Asia/Kolkata" });
+  let curr = new Date(istStr);
+
+  let day = curr.getDay(); // 0 Sun, 6 Sat
+  if (day === 0) {
+    curr.setDate(curr.getDate() - 2);
+    curr.setHours(15, 30, 0, 0);
+  } else if (day === 6) {
+    curr.setDate(curr.getDate() - 1);
+    curr.setHours(15, 30, 0, 0);
+  } else {
+    const hours = curr.getHours();
+    const mins = curr.getMinutes();
+    const timeInMins = hours * 60 + mins;
+    if (timeInMins > 930) {
+      curr.setHours(15, 30, 0, 0);
+    } else if (timeInMins < 555) {
+      curr.setDate(curr.getDate() - (day === 1 ? 3 : 1));
+      curr.setHours(15, 30, 0, 0);
+    }
+  }
+
+  const mins = curr.getMinutes();
+  const rem = mins % stepMinutes;
+  curr.setMinutes(mins - rem, 0, 0);
+
+  let temp = new Date(curr);
+
+  while (timestamps.length < n) {
+    const d = temp.getDay();
+    if (d === 0 || d === 6) {
+      temp.setDate(temp.getDate() - 1);
+      temp.setHours(15, 30 - stepMinutes, 0, 0);
+      continue;
+    }
+
+    const h = temp.getHours();
+    const m = temp.getMinutes();
+    const totalM = h * 60 + m;
+
+    if (totalM < 555) {
+      temp.setDate(temp.getDate() - 1);
+      temp.setHours(15, 30 - stepMinutes, 0, 0);
+      continue;
+    }
+
+    if (totalM > 930) {
+      temp.setHours(15, 30 - stepMinutes, 0, 0);
+      continue;
+    }
+
+    const utcMs = Date.UTC(
+      temp.getFullYear(),
+      temp.getMonth(),
+      temp.getDate(),
+      temp.getHours(),
+      temp.getMinutes(),
+      0
+    ) - (5.5 * 60 * 60 * 1000);
+
+    timestamps.unshift(Math.floor(utcMs / 1000));
+    temp.setMinutes(temp.getMinutes() - stepMinutes);
+  }
+
+  return timestamps;
+}
+
+/**
  * Calibrates realistic OHLC candlestick series for any stock based on actual LTP, volatility & timeframe
+ * Strictly adheres to NSE Indian Market Sessions (09:15 - 15:30 IST)
  */
 export function generateStockCandles(
   stock: StockMasterItem,
@@ -24,17 +108,7 @@ export function generateStockCandles(
 ): CandleDataPoint[] {
   const candles: CandleDataPoint[] = [];
   const n = 60; // 60 periods
-  const now = Date.now();
-
-  let stepMs = 15 * 60 * 1000;
-  if (timeframe === "1m") stepMs = 1 * 60 * 1000;
-  else if (timeframe === "3m") stepMs = 3 * 60 * 1000;
-  else if (timeframe === "5m") stepMs = 5 * 60 * 1000;
-  else if (timeframe === "15m") stepMs = 15 * 60 * 1000;
-  else if (timeframe === "30m") stepMs = 30 * 60 * 1000;
-  else if (timeframe === "1h") stepMs = 60 * 60 * 1000;
-  else if (timeframe === "4h") stepMs = 4 * 60 * 60 * 1000;
-  else if (timeframe === "1d") stepMs = 24 * 60 * 60 * 1000;
+  const marketTimestamps = generateNSEMarketTimestamps(n, timeframe);
 
   // Derive pseudo-random seed from stock symbol
   let seed = 0;
@@ -51,7 +125,7 @@ export function generateStockCandles(
   const volatility = Math.max(0.003, Math.min(0.022, Math.abs(changePct) / 100 + 0.006));
 
   for (let i = 0; i < n; i++) {
-    const time = Math.floor((now - (n - i) * stepMs) / 1000);
+    const time = marketTimestamps[i];
     const r1 = pseudoRand(i * 4 + 1);
     const r2 = pseudoRand(i * 4 + 2);
     const r3 = pseudoRand(i * 4 + 3);
@@ -74,7 +148,7 @@ export function generateStockCandles(
     const isSpikeCandle = i === n - 5 || i === n - 18 || i === n - 32;
     const volume = isSpikeCandle ? Math.floor(baseVol * (2.2 + pseudoRand(i) * 2.5)) : baseVol;
 
-    const candleDate = new Date(time * 1000).toISOString();
+    const candleDate = new Date(time * 1000).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" });
 
     candles.push({
       time,
@@ -183,6 +257,84 @@ class InstitutionalScannerService {
       MCX: { price: 6420.0, change: -3.06 },
       POLICYBZR: { price: 1740.0, change: -3.41 },
       MAXHEALTH: { price: 980.0, change: -3.06 },
+      // Popular Active Listed Indian Equities
+      YESBANK: { price: 20.4, change: 1.25 },
+      SWIGGY: { price: 445.0, change: 2.15 },
+      SUZLON: { price: 64.5, change: 3.4 },
+      IRCTC: { price: 890.0, change: 0.85 },
+      NHPC: { price: 88.5, change: 1.1 },
+      SAIL: { price: 138.5, change: -0.75 },
+      HPCL: { price: 412.0, change: 1.4 },
+      GAIL: { price: 198.0, change: 0.65 },
+      PFC: { price: 485.0, change: 2.3 },
+      RECLTD: { price: 520.0, change: 2.1 },
+      HUDCO: { price: 228.0, change: 3.6 },
+      NBCC: { price: 94.5, change: 1.8 },
+      SJVN: { price: 118.0, change: 1.5 },
+      RAILTEL: { price: 415.0, change: 2.8 },
+      TITAGARH: { price: 1240.0, change: 3.1 },
+      JWL: { price: 520.0, change: 2.4 },
+      TEXRAIL: { price: 198.0, change: 1.9 },
+      BEML: { price: 3950.0, change: 2.7 },
+      GRSE: { price: 1480.0, change: 3.2 },
+      BDL: { price: 1180.0, change: 1.6 },
+      POLYCAB: { price: 6480.0, change: 1.4 },
+      KEI: { price: 4120.0, change: 2.1 },
+      HAVELLS: { price: 1780.0, change: 0.9 },
+      VOLTAS: { price: 1680.0, change: -0.85 },
+      VBL: { price: 610.0, change: 1.75 },
+      DMART: { price: 4180.0, change: 0.6 },
+      NYKAA: { price: 182.0, change: -1.2 },
+      IDEA: { price: 8.4, change: 0.0 },
+      AMBUJACEM: { price: 615.0, change: 1.8 },
+      ACC: { price: 2340.0, change: 0.95 },
+      ULTRACEMCO: { price: 11200.0, change: 1.4 },
+      SHREECEM: { price: 26400.0, change: 0.5 },
+      DALBHARAT: { price: 1890.0, change: 1.1 },
+      COLPAL: { price: 3150.0, change: 0.4 },
+      AUROPHARMA: { price: 1380.0, change: 1.3 },
+      BIOCON: { price: 345.0, change: -0.6 },
+      UNIONBANK: { price: 124.0, change: 1.8 },
+      INDIANB: { price: 565.0, change: 2.2 },
+      AUBANK: { price: 645.0, change: 0.7 },
+      SHRIRAMFIN: { price: 3250.0, change: 1.9 },
+      MUTHOOTFIN: { price: 1840.0, change: -0.4 },
+      ASHOKLEY: { price: 224.0, change: 1.6 },
+      BHEL: { price: 265.0, change: 2.8 },
+      TATAPOWER: { price: 410.0, change: 2.1 },
+      ADANIENT: { price: 2980.0, change: 1.45 },
+      ADANIPORTS: { price: 1320.0, change: 1.85 },
+      ADANIGREEN: { price: 1640.0, change: 0.9 },
+      JSWSTEEL: { price: 985.0, change: 1.1 },
+      HINDALCO: { price: 685.0, change: 1.7 },
+      JINDALSTEL: { price: 960.0, change: 2.3 },
+      VEDL: { price: 485.0, change: 1.4 },
+      NMDC: { price: 235.0, change: 0.8 },
+      DLF: { price: 845.0, change: 1.9 },
+      GODREJPROP: { price: 2920.0, change: 2.6 },
+      MACROTECH: { price: 1240.0, change: 1.5 },
+      ANGELONE: { price: 2840.0, change: 3.4 },
+      MOTILALOFS: { price: 920.0, change: 2.1 },
+      HONASA: { price: 320.0, change: -1.5 },
+      OLAELEC: { price: 78.5, change: -2.4 },
+      DRREDDY: { price: 6750.0, change: 0.8 },
+      DIVISLAB: { price: 5850.0, change: 1.6 },
+      LUPIN: { price: 2180.0, change: 1.2 },
+      APOLLOHOSP: { price: 7150.0, change: 2.1 },
+      HCLTECH: { price: 1860.0, change: 0.7 },
+      WIPRO: { price: 565.0, change: 0.4 },
+      LTIM: { price: 5920.0, change: 1.8 },
+      COFORGE: { price: 7850.0, change: 2.6 },
+      KPITTECH: { price: 1480.0, change: 1.9 },
+      TATAELXSI: { price: 6890.0, change: 0.9 },
+      HINDUNILVR: { price: 2380.0, change: 0.3 },
+      NESTLEIND: { price: 2280.0, change: 0.5 },
+      BRITANNIA: { price: 5120.0, change: 1.1 },
+      DABUR: { price: 540.0, change: 0.2 },
+      TATACONSUM: { price: 1020.0, change: 1.4 },
+      'BAJAJ-AUTO': { price: 9650.0, change: 1.8 },
+      EICHERMOT: { price: 4850.0, change: 2.4 },
+      HEROMOTOCO: { price: 4950.0, change: 1.2 },
     };
 
     const signals: InstitutionalStockSignal[] = [];
