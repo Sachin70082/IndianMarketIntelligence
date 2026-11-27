@@ -7,11 +7,9 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "pages:build": "npx @cloudflare/next-on-pages",
-    "pages:preview": "npm run pages:build && wrangler pages dev .vercel/output/static",
-    "pages:deploy": "npm run pages:build && wrangler pages deploy .vercel/output/static",
-    "open-next:build": "npx @opennextjs/cloudflare build",
-    "deploy": "wrangler deploy",
+    "build:worker": "opennextjs-cloudflare build",
+    "preview": "opennextjs-cloudflare build && wrangler dev",
+    "deploy": "opennextjs-cloudflare build && wrangler deploy",
     "test:math": "node scripts/test-math.js",
     "test:levels": "node scripts/test-levels.js",
     "test:connection": "node scripts/test-connection.js"
@@ -28,7 +26,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@cloudflare/next-on-pages": "^1.13.8",
+    "@opennextjs/cloudflare": "^1.16.6",
     "@tailwindcss/turbopack": "^4",
     "@types/node": "^20",
     "@types/react": "^19",

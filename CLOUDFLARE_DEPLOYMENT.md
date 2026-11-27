@@ -1,75 +1,64 @@
-# Cloudflare Deployment Guide (Pages & Workers)
+# Cloudflare Deployment Guide (Next.js 16 + OpenNext on Cloudflare Workers)
 
-This project is fully configured and ready for automated Git builds and deployments on **Cloudflare Pages** and **Cloudflare Workers**.
+This project runs **Next.js 16** with **OpenNext (`@opennextjs/cloudflare`)** for deployment on **Cloudflare Workers**.
 
 ---
 
-## Option 1: Cloudflare Pages (Recommended - Fastest & Easiest via Git)
+## Why OpenNext Instead of Legacy `next-on-pages`?
+The previous build error:
+```text
+npm error Could not resolve dependency:
+npm error peer next@">=14.3.0 && <=15.5.2" from @cloudflare/next-on-pages@1.13.16
+```
+occurred because `@cloudflare/next-on-pages` is a legacy adapter that only supports Next.js $\le 15.5.2$. 
 
-When you push this repository to GitHub/GitLab, you can connect it directly in Cloudflare Pages.
+Cloudflare and Next.js officially recommend and maintain **OpenNext (`@opennextjs/cloudflare`)** for **Next.js 16** applications with full App Router, React Server Components, and dynamic API streaming support.
 
-### 1. In the Cloudflare Dashboard
-1. Go to **Workers & Pages** $\rightarrow$ **Overview** $\rightarrow$ Click **Create Application**.
-2. Select the **Pages** tab $\rightarrow$ Click **Connect to Git**.
-3. Select your repository: `IndianMarketIntelligence` (or your repository name).
-4. Click **Begin setup**.
+---
+
+## Deploying to Cloudflare via Git (Automated CI/CD)
+
+### 1. In Cloudflare Dashboard
+1. Go to **Workers & Pages** $\rightarrow$ Click **Create Application**.
+2. Select **Workers** (or **Pages** if connecting via Pages Git).
+3. Click **Connect to Git** and choose this repository: `IndianMarketIntelligence`.
 
 ### 2. Build Configuration Settings
-* **Project Name**: `indiantrade` (or your choice)
-* **Production Branch**: `main`
-* **Framework Preset**: `Next.js`
-* **Build Command**: 
+* **Framework Preset**: `None` / `Custom` *(or select Next.js)*
+* **Build Command**:
   ```bash
-  npm run pages:build
+  npx @opennextjs/cloudflare build
   ```
-  *(or `npx @cloudflare/next-on-pages`)*
-* **Build Output Directory**: 
+  *(or `npm run build:worker`)*
+* **Deploy Command**:
+  ```bash
+  npx wrangler deploy
+  ```
+* **Build Output Directory**:
   ```text
-  .vercel/output/static
+  .open-next/assets
   ```
-* **Root Directory**: `/` (Leave as default)
+* **Root Directory**: `/`
 
-### 3. Environment Variables (Critical for Upstox Real-Time Feeds)
-Under **Environment Variables (Advanced)** $\rightarrow$ Add:
+### 3. Environment Variables
+Under **Settings** $\rightarrow$ **Variables & Secrets** (or during setup):
 | Variable Name | Value / Description |
 | :--- | :--- |
-| `NODE_VERSION` | `20` *(Ensures Node.js 20+ runtime)* |
+| `NODE_VERSION` | `20` *(Ensures Node.js 20+ build container)* |
 | `UPSTOX_ANALYTICS_TOKEN` | Your live Upstox access token from Developer Apps |
 | `UPSTOX_API_KEY` | Your Upstox API key (optional) |
 | `UPSTOX_API_SECRET` | Your Upstox API secret (optional) |
 
-### 4. Compatibility Flag
-Under **Settings** $\rightarrow$ **Functions** $\rightarrow$ **Compatibility Flags**:
-* Make sure `nodejs_compat` is enabled (automatically read from `wrangler.toml` and `wrangler.jsonc`).
-
-Click **Save and Deploy**. Cloudflare will automatically build and publish your Next.js application at `https://<your-project>.pages.dev`!
-
----
-
-## Option 2: Cloudflare Workers (via OpenNext or Wrangler CLI)
-
-If you prefer deploying as a Cloudflare Worker:
-
-### Local Preview
-```bash
-npm run pages:preview
-```
-
-### Direct Deploy to Cloudflare via CLI
-Make sure you are logged in:
-```bash
-npx wrangler login
-```
-Then deploy:
-```bash
-npm run pages:deploy
-```
+### 4. Compatibility Flags
+Defined automatically in [`wrangler.jsonc`](./wrangler.jsonc):
+* `compatibility_date`: `2024-09-23`
+* `compatibility_flags`: `["nodejs_compat"]`
 
 ---
 
-## Project Cloudflare Files Reference
-* [`wrangler.jsonc`](./wrangler.jsonc): Modern Cloudflare configuration defining `compatibility_flags: ["nodejs_compat"]` and `pages_build_output_dir: ".vercel/output/static"`.
-* [`wrangler.toml`](./wrangler.toml): TOML equivalent configuration for backwards compatibility with any Cloudflare CLI tooling.
-* [`.node-version`](./.node-version): Tells Cloudflare's build container to automatically use Node.js 20.
-* [`cloudflare-env.d.ts`](./cloudflare-env.d.ts): TypeScript declarations for Cloudflare edge worker environment variables.
-* [`package.json`](./package.json): Added `pages:build`, `pages:preview`, `pages:deploy`, `open-next:build`, and `deploy` scripts.
+## Files Added For Cloudflare
+* [`.npmrc`](./.npmrc): Configures `legacy-peer-deps=true` so `npm clean-install` never halts on peer dependency warnings.
+* [`open-next.config.ts`](./open-next.config.ts): Cloudflare OpenNext runtime adapter configuration.
+* [`wrangler.jsonc`](./wrangler.jsonc): Points `main` to `.open-next/worker.js` and `assets` to `.open-next/assets`.
+* [`.node-version`](./.node-version): Tells Cloudflare's build machine to use Node.js 20.
+* [`cloudflare-env.d.ts`](./cloudflare-env.d.ts): TypeScript declarations for worker environments.
