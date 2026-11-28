@@ -37,7 +37,7 @@ try {
   }
 
   // 2. Copy all OpenNext runtime bundles (cloudflare, middleware, server-functions, .build, worker.js)
-  // so Cloudflare Pages Wrangler bundler can resolve all relative imports in _worker.js
+  // so Cloudflare Pages Wrangler bundler can resolve all relative imports in worker.js
   if (fs.existsSync(openNextDir)) {
     const entries = fs.readdirSync(openNextDir);
     for (const entry of entries) {
@@ -51,39 +51,56 @@ try {
   }
 
   // 3. Create out/_worker.js:
-  // - Serves static assets directly through env.ASSETS (instant 200 for /, /_next, etc.)
-  // - Delegates dynamic /api/ routes to OpenNext
-  // - Captures runtime exceptions and returns detailed JSON diagnostics
-  const workerBridgeContent = `import openNextWorker from "./worker.js";
-export * from "./worker.js";
-
-export default {
+  // - ZERO static imports of worker.js at top level to avoid module-evaluation crashes
+  // - NO Durable Object re-exports (which crash Cloudflare Pages runtime)
+  // - Serves static pages/assets directly through env.ASSETS (instant 200 OK for /, /_next, etc.)
+  // - Dynamically imports worker.js ONLY when /api/ routes are requested
+  const workerBridgeContent = `export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
 
-    // 1. Fast-path: serve static assets directly if not an API route
-    if (env && env.ASSETS && !url.pathname.startsWith("/api/")) {
+    // 1. Static asset handling for non-API routes
+    if (env && env.ASSETS && !url.pathname.startsWith('/api/')) {
       try {
-        const assetResponse = await env.ASSETS.fetch(request.clone());
+        const assetResponse = await env.ASSETS.fetch(request);
         if (assetResponse && assetResponse.status < 400) {
           return assetResponse;
         }
-      } catch (assetErr) {
-        // Fall through to OpenNext
+      } catch (e) {
+        // Fall through
+      }
+
+      // Handle clean URL routing (e.g. /institutional -> /institutional.html)
+      if (!url.pathname.includes('.')) {
+        try {
+          const cleanPath = url.pathname.replace(/\\/+$/, '');
+          const htmlUrl = new URL(cleanPath ? cleanPath + '.html' : '/index.html', request.url);
+          const htmlResponse = await env.ASSETS.fetch(new Request(htmlUrl, request));
+          if (htmlResponse && htmlResponse.status < 400) {
+            return htmlResponse;
+          }
+        } catch (e) {
+          // Fall through
+        }
       }
     }
 
-    // 2. Delegate to OpenNext for API routes and dynamic SSR
+    // 2. Dynamic API routes: lazy-load OpenNext handler
     try {
-      return await openNextWorker.fetch(request, env, ctx);
+      const openNextModule = await import('./worker.js');
+      const handler = openNextModule.default;
+      if (handler && typeof handler.fetch === 'function') {
+        return await handler.fetch(request, env, ctx);
+      }
+      throw new Error('OpenNext worker did not export a default fetch handler');
     } catch (err) {
-      console.error("OpenNext Runtime Error:", err);
+      console.error('OpenNext API Handler Error:', err);
       return new Response(
         JSON.stringify(
           {
-            error: "Cloudflare Pages Runtime Exception",
+            error: 'API Handler Exception',
             message: err?.message || String(err),
-            stack: err?.stack || "No stack trace available",
+            stack: err?.stack || 'No stack trace available',
             pathname: url.pathname,
           },
           null,
@@ -91,7 +108,7 @@ export default {
         ),
         {
           status: 500,
-          headers: { "Content-Type": "application/json" },
+          headers: { 'Content-Type': 'application/json' },
         }
       );
     }
@@ -100,7 +117,7 @@ export default {
 `;
 
   fs.writeFileSync(path.join(outDir, '_worker.js'), workerBridgeContent, 'utf-8');
-  console.log('✓ Installed custom resilient _worker.js bridge for Cloudflare Pages');
+  console.log('✓ Installed lazy-loading, DO-free _worker.js bridge for Cloudflare Pages');
   console.log('✓ Cloudflare Pages output successfully prepared in ./out');
 } catch (err) {
   console.error('Error during OpenNext build:', err.message);
