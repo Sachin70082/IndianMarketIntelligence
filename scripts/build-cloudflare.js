@@ -2,6 +2,13 @@ const { execSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 
+// Break recursive loop if OpenNext ever executes this script
+if (process.env.OPEN_NEXT_BUILD === 'true') {
+  console.log('Inside OpenNext: running next build directly...');
+  execSync('npx next build', { stdio: 'inherit' });
+  process.exit(0);
+}
+
 console.log('=== Cloudflare Pages Build Pipeline ===');
 console.log('Target Output Directory: ./out');
 
@@ -15,7 +22,10 @@ fs.mkdirSync(outDir, { recursive: true });
 
 try {
   console.log('Running OpenNext Cloudflare builder...');
-  execSync('npx @opennextjs/cloudflare build', { stdio: 'inherit' });
+  execSync('npx @opennextjs/cloudflare build', {
+    stdio: 'inherit',
+    env: { ...process.env, OPEN_NEXT_BUILD: 'true' },
+  });
 
   const openNextAssets = path.join(process.cwd(), '.open-next', 'assets');
   const openNextWorker = path.join(process.cwd(), '.open-next', 'worker.js');
