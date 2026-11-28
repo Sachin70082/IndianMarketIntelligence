@@ -47,15 +47,60 @@ try {
 
       console.log(`Copying ${entry} into ./out ...`);
       fs.cpSync(srcPath, destPath, { recursive: true });
-
-      // In Cloudflare Pages Advanced Mode, the entry worker must be named _worker.js
-      if (entry === 'worker.js') {
-        console.log('Installing ./out/_worker.js for Cloudflare Pages edge functions...');
-        fs.copyFileSync(srcPath, path.join(outDir, '_worker.js'));
-      }
     }
   }
 
+  // 3. Create out/_worker.js:
+  // - Serves static assets directly through env.ASSETS (instant 200 for /, /_next, etc.)
+  // - Delegates dynamic /api/ routes to OpenNext
+  // - Captures runtime exceptions and returns detailed JSON diagnostics
+  const workerBridgeContent = `import openNextWorker from "./worker.js";
+export * from "./worker.js";
+
+export default {
+  async fetch(request, env, ctx) {
+    const url = new URL(request.url);
+
+    // 1. Fast-path: serve static assets directly if not an API route
+    if (env && env.ASSETS && !url.pathname.startsWith("/api/")) {
+      try {
+        const assetResponse = await env.ASSETS.fetch(request.clone());
+        if (assetResponse && assetResponse.status < 400) {
+          return assetResponse;
+        }
+      } catch (assetErr) {
+        // Fall through to OpenNext
+      }
+    }
+
+    // 2. Delegate to OpenNext for API routes and dynamic SSR
+    try {
+      return await openNextWorker.fetch(request, env, ctx);
+    } catch (err) {
+      console.error("OpenNext Runtime Error:", err);
+      return new Response(
+        JSON.stringify(
+          {
+            error: "Cloudflare Pages Runtime Exception",
+            message: err?.message || String(err),
+            stack: err?.stack || "No stack trace available",
+            pathname: url.pathname,
+          },
+          null,
+          2
+        ),
+        {
+          status: 500,
+          headers: { "Content-Type": "application/json" },
+        }
+      );
+    }
+  },
+};
+`;
+
+  fs.writeFileSync(path.join(outDir, '_worker.js'), workerBridgeContent, 'utf-8');
+  console.log('✓ Installed custom resilient _worker.js bridge for Cloudflare Pages');
   console.log('✓ Cloudflare Pages output successfully prepared in ./out');
 } catch (err) {
   console.error('Error during OpenNext build:', err.message);
