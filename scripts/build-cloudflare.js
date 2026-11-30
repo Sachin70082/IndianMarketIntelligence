@@ -51,18 +51,23 @@ try {
   }
 
   // 3. Create out/_worker.js:
-  // - ZERO static imports of worker.js at top level to avoid module-evaluation crashes
-  // - NO Durable Object re-exports (which crash Cloudflare Pages runtime)
+  // - Polyfill DurableObject global to eliminate Class extends undefined boot crashes in Pages
+  // - ZERO static imports of worker.js at top level
   // - Serves static pages/assets directly through env.ASSETS (instant 200 OK for /, /_next, etc.)
   // - Dynamically imports worker.js ONLY when /api/ routes are requested
-  const workerBridgeContent = `export default {
+  const workerBridgeContent = `// Polyfill DurableObject in Cloudflare Pages environment
+if (typeof globalThis.DurableObject === 'undefined') {
+  globalThis.DurableObject = class {};
+}
+
+export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
 
     // 1. Static asset handling for non-API routes
     if (env && env.ASSETS && !url.pathname.startsWith('/api/')) {
       try {
-        const assetResponse = await env.ASSETS.fetch(request);
+        const assetResponse = await env.ASSETS.fetch(request.clone());
         if (assetResponse && assetResponse.status < 400) {
           return assetResponse;
         }
@@ -117,7 +122,7 @@ try {
 `;
 
   fs.writeFileSync(path.join(outDir, '_worker.js'), workerBridgeContent, 'utf-8');
-  console.log('✓ Installed lazy-loading, DO-free _worker.js bridge for Cloudflare Pages');
+  console.log('✓ Installed DO-polyfilled, lazy-loading _worker.js bridge for Cloudflare Pages');
   console.log('✓ Cloudflare Pages output successfully prepared in ./out');
 } catch (err) {
   console.error('Error during OpenNext build:', err.message);
