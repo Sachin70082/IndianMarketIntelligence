@@ -85,6 +85,11 @@ export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
 
+    // Expose Cloudflare runtime bindings directly for server handlers even across chunk boundaries
+    if (env && typeof env === 'object') {
+      globalThis.__CF_RUNTIME_ENV__ = env;
+    }
+
     // 1. Static asset handling for non-API routes
     if (env && env.ASSETS && !url.pathname.startsWith('/api/')) {
       try {

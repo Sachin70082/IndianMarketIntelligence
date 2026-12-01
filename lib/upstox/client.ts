@@ -45,16 +45,24 @@ function setToCache<T>(key: string, data: T, ttlMs: number): void {
 
 /**
  * Reads an environment variable from Cloudflare Workers/Pages runtime context
- * first (AsyncLocalStorage `env`), falling back to Node `process.env`.
+ * first (AsyncLocalStorage `env` or worker bridge `__CF_RUNTIME_ENV__`),
+ * falling back to Node `process.env`.
  */
 function readServerEnv(name: string): string | undefined {
   try {
-    const cfCtx = (globalThis as Record<symbol, unknown>)[
-      Symbol.for("__cloudflare-context__")
-    ] as { env?: Record<string, unknown> } | undefined;
+    const g = globalThis as Record<string | symbol, unknown>;
+    const cfCtx = g[Symbol.for("__cloudflare-context__")] as
+      | { env?: Record<string, unknown> }
+      | undefined;
     const cfVal = cfCtx?.env?.[name];
     if (typeof cfVal === "string" && cfVal.trim().length > 0) {
       return cfVal.trim();
+    }
+
+    const directEnv = g.__CF_RUNTIME_ENV__ as Record<string, unknown> | undefined;
+    const directVal = directEnv?.[name];
+    if (typeof directVal === "string" && directVal.trim().length > 0) {
+      return directVal.trim();
     }
   } catch {
     // Ignore when running outside Cloudflare context
