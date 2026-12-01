@@ -41,8 +41,11 @@ yarn-error.log*
 .vercel
 
 # cloudflare
-.wrangler
-.open-next
+.wrangler/
+.open-next/
+.worker-next/
+.dev.vars
+.dev.vars.*
 
 # typescript
 *.tsbuildinfo
