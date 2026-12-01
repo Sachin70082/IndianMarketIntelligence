@@ -10,16 +10,10 @@ if (process.env.OPEN_NEXT_BUILD === 'true') {
 }
 
 console.log('=== Cloudflare Pages Build Pipeline ===');
-console.log('Target Output Directory: ./out');
+console.log('Target Output Directory: ./.open-next (and ./out mirror)');
 
-const outDir = path.join(process.cwd(), 'out');
 const openNextDir = path.join(process.cwd(), '.open-next');
-
-// Clean and recreate out/
-if (fs.existsSync(outDir)) {
-  fs.rmSync(outDir, { recursive: true, force: true });
-}
-fs.mkdirSync(outDir, { recursive: true });
+const outDir = path.join(process.cwd(), 'out');
 
 try {
   console.log('Running OpenNext Cloudflare builder...');
@@ -28,33 +22,60 @@ try {
     env: { ...process.env, OPEN_NEXT_BUILD: 'true' },
   });
 
-  const openNextAssets = path.join(openNextDir, 'assets');
+  // 1. Patch OpenNext server handler for Cloudflare Pages (Wrangler 3 / workerd) compatibility
+  const handlerPath = path.join(openNextDir, 'server-functions', 'default', 'handler.mjs');
+  if (fs.existsSync(handlerPath)) {
+    let code = fs.readFileSync(handlerPath, 'utf8');
+    let patchCount = 0;
 
-  // 1. Copy static assets to out/ root
-  if (fs.existsSync(openNextAssets)) {
-    console.log('Copying static assets into ./out ...');
-    fs.cpSync(openNextAssets, outDir, { recursive: true });
-  }
+    // 1a. Guard fast-set-immediate install() against read-only ESM node:timers namespace
+    const fastSetImmediateRe =
+      /let (\w+)=require\("node:timers"\);globalThis\.setImmediate=\1\.setImmediate=(\w+),globalThis\.clearImmediate=\1\.clearImmediate=(\w+);let (\w+)=require\("node:timers\/promises"\);\4\.setImmediate=(\w+),process\.nextTick=(\w+)/;
+    if (fastSetImmediateRe.test(code)) {
+      code = code.replace(
+        fastSetImmediateRe,
+        'let $1=require("node:timers");globalThis.setImmediate=$2;try{$1.setImmediate=$2}catch{}globalThis.clearImmediate=$3;try{$1.clearImmediate=$3}catch{}let $4=require("node:timers/promises");try{$4.setImmediate=$5}catch{}try{process.nextTick=$6}catch{}'
+      );
+      patchCount++;
+      console.log('✓ Patched fast-set-immediate for read-only node:timers namespace');
+    }
 
-  // 2. Copy all OpenNext runtime bundles (cloudflare, middleware, server-functions, .build, worker.js)
-  // so Cloudflare Pages Wrangler bundler can resolve all relative imports in worker.js
-  if (fs.existsSync(openNextDir)) {
-    const entries = fs.readdirSync(openNextDir);
-    for (const entry of entries) {
-      if (entry === 'assets') continue; // already copied
-      const srcPath = path.join(openNextDir, entry);
-      const destPath = path.join(outDir, entry);
+    // 1b. Guard Next.js require-hook against undefined Module.prototype in workerd
+    const modHookReadRe =
+      /(\w+)=require\("module"\),(\w+)=\1\.prototype\.require,(\w+)=\1\._resolveFilename/;
+    if (modHookReadRe.test(code)) {
+      code = code.replace(
+        modHookReadRe,
+        '$1=require("module"),$2=$1?.prototype?.require||require,$3=$1?._resolveFilename||((r)=>r)'
+      );
+      patchCount++;
+      console.log('✓ Patched require("module").prototype.require read');
+    }
 
-      console.log(`Copying ${entry} into ./out ...`);
-      fs.cpSync(srcPath, destPath, { recursive: true });
+    const modHookWriteRe = /([a-zA-Z_$][\w$]*)\.prototype\.require=function/g;
+    if (modHookWriteRe.test(code)) {
+      modHookWriteRe.lastIndex = 0;
+      code = code.replace(modHookWriteRe, 'if($1&&$1.prototype)$1.prototype.require=function');
+      patchCount++;
+      console.log('✓ Patched require("module").prototype.require override');
+    }
+
+    if (patchCount > 0) {
+      fs.writeFileSync(handlerPath, code, 'utf8');
     }
   }
 
-  // 3. Create out/_worker.js:
-  // - Polyfill DurableObject global to eliminate Class extends undefined boot crashes in Pages
-  // - ZERO static imports of worker.js at top level
-  // - Serves static pages/assets directly through env.ASSETS (instant 200 OK for /, /_next, etc.)
-  // - Dynamically imports worker.js ONLY when /api/ routes are requested
+  // 2. Copy static assets (/_next/*, favicon.ico, etc.) into .open-next root for Pages CDN
+  const openNextAssets = path.join(openNextDir, 'assets');
+  if (fs.existsSync(openNextAssets)) {
+    console.log('Copying static assets into ./.open-next root ...');
+    fs.cpSync(openNextAssets, openNextDir, { recursive: true });
+  }
+
+  // 3. Create .open-next/_worker.js for Cloudflare Pages Advanced Mode:
+  // - Polyfills globalThis.DurableObject so Pages boot never crashes
+  // - Serves static assets via env.ASSETS
+  // - Lazy-loads ./worker.js for SSR and /api/* routes
   const workerBridgeContent = `// Polyfill DurableObject in Cloudflare Pages environment
 if (typeof globalThis.DurableObject === 'undefined') {
   globalThis.DurableObject = class {};
@@ -72,25 +93,11 @@ export default {
           return assetResponse;
         }
       } catch (e) {
-        // Fall through
-      }
-
-      // Handle clean URL routing (e.g. /institutional -> /institutional.html)
-      if (!url.pathname.includes('.')) {
-        try {
-          const cleanPath = url.pathname.replace(/\\/+$/, '');
-          const htmlUrl = new URL(cleanPath ? cleanPath + '.html' : '/index.html', request.url);
-          const htmlResponse = await env.ASSETS.fetch(new Request(htmlUrl, request));
-          if (htmlResponse && htmlResponse.status < 400) {
-            return htmlResponse;
-          }
-        } catch (e) {
-          // Fall through
-        }
+        // Fall through to OpenNext SSR
       }
     }
 
-    // 2. Dynamic API routes: lazy-load OpenNext handler
+    // 2. Dynamic SSR & API routes: lazy-load OpenNext handler
     try {
       const openNextModule = await import('./worker.js');
       const handler = openNextModule.default;
@@ -99,11 +106,11 @@ export default {
       }
       throw new Error('OpenNext worker did not export a default fetch handler');
     } catch (err) {
-      console.error('OpenNext API Handler Error:', err);
+      console.error('OpenNext Handler Error:', err);
       return new Response(
         JSON.stringify(
           {
-            error: 'API Handler Exception',
+            error: 'Handler Exception',
             message: err?.message || String(err),
             stack: err?.stack || 'No stack trace available',
             pathname: url.pathname,
@@ -121,9 +128,15 @@ export default {
 };
 `;
 
-  fs.writeFileSync(path.join(outDir, '_worker.js'), workerBridgeContent, 'utf-8');
-  console.log('✓ Installed DO-polyfilled, lazy-loading _worker.js bridge for Cloudflare Pages');
-  console.log('✓ Cloudflare Pages output successfully prepared in ./out');
+  fs.writeFileSync(path.join(openNextDir, '_worker.js'), workerBridgeContent, 'utf8');
+  console.log('✓ Installed ./.open-next/_worker.js for Cloudflare Pages');
+
+  // 4. Mirror .open-next into ./out as well so either output directory setting works
+  if (fs.existsSync(outDir)) {
+    fs.rmSync(outDir, { recursive: true, force: true });
+  }
+  fs.cpSync(openNextDir, outDir, { recursive: true });
+  console.log('✓ Cloudflare Pages output ready in ./.open-next (and mirrored to ./out)');
 } catch (err) {
   console.error('Error during OpenNext build:', err.message);
   process.exit(1);
