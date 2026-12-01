@@ -44,15 +44,37 @@ function setToCache<T>(key: string, data: T, ttlMs: number): void {
 }
 
 /**
+ * Reads an environment variable from Cloudflare Workers/Pages runtime context
+ * first (AsyncLocalStorage `env`), falling back to Node `process.env`.
+ */
+function readServerEnv(name: string): string | undefined {
+  try {
+    const cfCtx = (globalThis as Record<symbol, unknown>)[
+      Symbol.for("__cloudflare-context__")
+    ] as { env?: Record<string, unknown> } | undefined;
+    const cfVal = cfCtx?.env?.[name];
+    if (typeof cfVal === "string" && cfVal.trim().length > 0) {
+      return cfVal.trim();
+    }
+  } catch {
+    // Ignore when running outside Cloudflare context
+  }
+
+  const nodeVal = process.env[name]?.trim();
+  return nodeVal && nodeVal.length > 0 ? nodeVal : undefined;
+}
+
+/**
  * Validates and retrieves the Upstox Analytics Token strictly from environment variables.
  * Never exposed to browser or logged.
  */
 function getAnalyticsToken(): { token: string | null; error?: string } {
-  const token = process.env.UPSTOX_ANALYTICS_TOKEN?.trim();
+  const token = readServerEnv("UPSTOX_ANALYTICS_TOKEN");
   if (!token) {
     return {
       token: null,
-      error: "UPSTOX_ANALYTICS_TOKEN is not configured. Add it to .env.local in the project root.",
+      error:
+        "UPSTOX_ANALYTICS_TOKEN is not configured. Set it in Cloudflare Environment Variables (deployed) or .env.local (local).",
     };
   }
   return { token };
@@ -83,6 +105,7 @@ async function authenticatedFetch(
       headers: {
         Accept: "application/json",
         "Content-Type": "application/json",
+        "User-Agent": "IndianMarketIntelligence/1.0",
         Authorization: `Bearer ${token}`,
         ...options.headers,
       },
@@ -107,7 +130,9 @@ export async function testUpstoxConnection(): Promise<ApiConnectionStatus> {
     return {
       is_configured: false,
       status: "NOT_CONFIGURED",
-      message: "UPSTOX_ANALYTICS_TOKEN is missing in .env.local",
+      message:
+        error ||
+        "UPSTOX_ANALYTICS_TOKEN is missing in Cloudflare Environment Variables or .env.local",
       can_stream: false,
     };
   }

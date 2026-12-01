@@ -91,11 +91,15 @@ export default function IndianTradeDashboard() {
       const res = await fetch("/api/market/status");
       const data = await res.json();
       
-      const conn: ApiConnectionStatus = {
+      const conn: ApiConnectionStatus = data.connection ?? {
         is_configured: !!data.tokenConfigured,
         status: data.tokenConfigured ? "CONNECTED" : "NOT_CONFIGURED",
-        message: data.message || (data.tokenConfigured ? "API Ready" : "Token Missing"),
-        can_stream: true,
+        message:
+          data.message ||
+          (data.tokenConfigured
+            ? "API Ready"
+            : "UPSTOX_ANALYTICS_TOKEN is missing in environment variables"),
+        can_stream: !!data.tokenConfigured,
       };
       setConnectionStatus(conn);
 
@@ -106,8 +110,11 @@ export default function IndianTradeDashboard() {
       if (data.clockSkewMs !== undefined) {
         setClockSkewMs(data.clockSkewMs);
       }
-      if (!data.tokenConfigured) {
-        setGlobalError(data.message || "Upstox Analytics Token is missing in .env.local");
+      if (conn.status !== "CONNECTED") {
+        setGlobalError(
+          conn.message ||
+            "Upstox Analytics Token is missing in environment variables"
+        );
       } else {
         setGlobalError(null);
       }
@@ -475,7 +482,7 @@ export default function IndianTradeDashboard() {
 
       {/* Main Container - Full Width Expansion */}
       <main className="flex-1 w-full mx-auto py-4 space-y-4 max-w-full px-1 sm:px-2 lg:px-3">
-        {/* Token Alert Banner (if missing in .env.local) */}
+        {/* Token Alert Banner (if missing in server environment) */}
         {connectionStatus && !connectionStatus.is_configured && (
           <div className="bg-gradient-to-r from-amber-950/40 via-amber-900/20 to-slate-900 border border-amber-500/40 rounded-xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-lg shadow-amber-950/20">
             <div className="flex items-start gap-3">
@@ -485,7 +492,7 @@ export default function IndianTradeDashboard() {
                   Upstox Analytics Token Unconfigured
                 </h4>
                 <p className="text-xs text-amber-300/80 mt-0.5">
-                  Live broker requests require an official Upstox Analytics Token in <code className="bg-amber-950/60 px-1 py-0.5 rounded text-amber-200 font-mono">.env.local</code>. Click below to view the setup guide.
+                  Live broker requests require <code className="bg-amber-950/60 px-1 py-0.5 rounded text-amber-200 font-mono">UPSTOX_ANALYTICS_TOKEN</code> in Cloudflare Environment Variables (for live deployment) or <code className="bg-amber-950/60 px-1 py-0.5 rounded text-amber-200 font-mono">.env.local</code> (for local runs). Click below to view the setup guide.
                 </p>
               </div>
             </div>

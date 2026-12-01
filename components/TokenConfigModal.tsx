@@ -120,12 +120,12 @@ export function TokenConfigModal({
             <li>Click <strong>Generate Token</strong> (Valid for 1 year, read-only, free).</li>
             <li>Copy the full token string to your clipboard.</li>
             <li>
-              Open your local project root file: <code className="text-amber-300 bg-slate-900 px-1 py-0.5 rounded">.env.local</code>
+              <strong>Cloudflare Pages (Live):</strong> Go to <em>Settings &rarr; Environment variables</em> (Production &amp; Preview), add <code className="text-emerald-300 bg-slate-900 px-1 py-0.5 rounded">UPSTOX_ANALYTICS_TOKEN</code> with your token, and trigger a redeploy.
             </li>
             <li>
-              Set: <code className="text-emerald-300 bg-slate-900 px-1 py-0.5 rounded">UPSTOX_ANALYTICS_TOKEN=your_token_here</code>
+              <strong>Local Dev:</strong> Open <code className="text-amber-300 bg-slate-900 px-1 py-0.5 rounded">.env.local</code> in your project root and set <code className="text-emerald-300 bg-slate-900 px-1 py-0.5 rounded">UPSTOX_ANALYTICS_TOKEN=your_token_here</code>.
             </li>
-            <li>Save the file and click <strong>Test Connection</strong> below.</li>
+            <li>Click <strong>Test Connection</strong> below to verify.</li>
           </ol>
         </div>
 
