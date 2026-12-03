@@ -88,7 +88,7 @@ export default function IndianTradeDashboard() {
   // 1. Initial Status Check
   const checkStatus = useCallback(async () => {
     try {
-      const res = await fetch("/api/market/status");
+      const res = await fetch("/api/market/status", { cache: "no-store" });
       const data = await res.json();
       
       const conn: ApiConnectionStatus = data.connection ?? {

@@ -1,32 +1,30 @@
-# Cloudflare Pages Simple Deployment Settings
-
-Your repository is now configured to use the simple standard Cloudflare Pages configuration:
-
----
+# Cloudflare Pages Deployment Settings
 
 ### Cloudflare Pages Dashboard Settings
 
-In your Cloudflare Dashboard under **Workers & Pages** $\rightarrow$ Click your Project $\rightarrow$ **Settings** $\rightarrow$ **Builds & deployments**:
+In your Cloudflare Dashboard under **Workers & Pages** -> Select your Project -> **Settings** -> **Builds & deployments**:
 
 | Field | Setting | Note |
 | :--- | :--- | :--- |
-| **Framework preset** | `None` / `Custom` | |
-| **Build command** | `npm run build` | Runs the automated build pipeline |
-| **Build output directory** | `out` | Simple output directory |
-| **Root directory** | *(Leave **EMPTY**)* | ⚠️ Do **not** type `out` here. Leave blank or `/` |
+| **Framework preset** | `None` | |
+| **Build command** | `npm run build` | Runs OpenNext build + Wrangler 3 runtime patches |
+| **Build output directory** | `.open-next` | Matches `pages_build_output_dir` in `wrangler.toml` |
+| **Root directory** | *(Leave **EMPTY**)* | |
 
 ---
 
-### Environment Variables
-Under **Settings** $\rightarrow$ **Environment variables**:
-* `NODE_VERSION` = `20`
-* `UPSTOX_ANALYTICS_TOKEN` = `your_token`
+### Production Token Environment Variable (`UPSTOX_ANALYTICS_TOKEN`)
 
----
+Because this repository includes `wrangler.toml`, Cloudflare Pages manages plaintext variables from `wrangler.toml` and ignores Dashboard **Text** variables.
 
-### How It Works Behind the Scenes
-1. When Cloudflare runs `npm run build`:
-   * It compiles your Next.js 16 App Router application.
-   * Places all static assets (HTML, CSS, JS) into `out/`.
-   * Places `_worker.js` into `out/` for Cloudflare Pages Advanced Mode to handle all live `/api/` dynamic requests & SSE streams.
-2. Cloudflare Pages uploads `out/` and deploys your application at `https://<project>.pages.dev`.
+Save your token as an encrypted **Secret**:
+
+**Option A — Cloudflare Dashboard (Recommended):**
+1. Go to **Settings -> Environment variables** (or **Variables and Secrets**).
+2. Add `UPSTOX_ANALYTICS_TOKEN` with **Type = Secret** (encrypted) for both **Production** and **Preview**.
+3. Trigger a fresh deployment (or retry the latest deployment) so the secret binds at runtime.
+
+**Option B — Wrangler CLI:**
+```powershell
+npx wrangler pages secret put UPSTOX_ANALYTICS_TOKEN --project-name indiantrade
+```

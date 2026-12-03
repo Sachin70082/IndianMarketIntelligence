@@ -43,6 +43,21 @@ function setToCache<T>(key: string, data: T, ttlMs: number): void {
   });
 }
 
+function normalizeTokenValue(raw: unknown): string | undefined {
+  if (typeof raw !== "string") return undefined;
+  let val = raw.trim();
+  if (
+    (val.startsWith('"') && val.endsWith('"')) ||
+    (val.startsWith("'") && val.endsWith("'"))
+  ) {
+    val = val.slice(1, -1).trim();
+  }
+  if (/^Bearer\s+/i.test(val)) {
+    val = val.replace(/^Bearer\s+/i, "").trim();
+  }
+  return val.length > 0 ? val : undefined;
+}
+
 /**
  * Reads an environment variable from Cloudflare Workers/Pages runtime context
  * first (AsyncLocalStorage `env` or worker bridge `__CF_RUNTIME_ENV__`),
@@ -54,22 +69,21 @@ function readServerEnv(name: string): string | undefined {
     const cfCtx = g[Symbol.for("__cloudflare-context__")] as
       | { env?: Record<string, unknown> }
       | undefined;
-    const cfVal = cfCtx?.env?.[name];
-    if (typeof cfVal === "string" && cfVal.trim().length > 0) {
-      return cfVal.trim();
+    const cfVal = normalizeTokenValue(cfCtx?.env?.[name]);
+    if (cfVal) {
+      return cfVal;
     }
 
     const directEnv = g.__CF_RUNTIME_ENV__ as Record<string, unknown> | undefined;
-    const directVal = directEnv?.[name];
-    if (typeof directVal === "string" && directVal.trim().length > 0) {
-      return directVal.trim();
+    const directVal = normalizeTokenValue(directEnv?.[name]);
+    if (directVal) {
+      return directVal;
     }
   } catch {
     // Ignore when running outside Cloudflare context
   }
 
-  const nodeVal = process.env[name]?.trim();
-  return nodeVal && nodeVal.length > 0 ? nodeVal : undefined;
+  return normalizeTokenValue(process.env[name]);
 }
 
 /**
@@ -77,12 +91,14 @@ function readServerEnv(name: string): string | undefined {
  * Never exposed to browser or logged.
  */
 function getAnalyticsToken(): { token: string | null; error?: string } {
-  const token = readServerEnv("UPSTOX_ANALYTICS_TOKEN");
+  const token =
+    readServerEnv("UPSTOX_ANALYTICS_TOKEN") ??
+    readServerEnv("UPSTOX_ACCESS_TOKEN");
   if (!token) {
     return {
       token: null,
       error:
-        "UPSTOX_ANALYTICS_TOKEN is not configured. Set it in Cloudflare Environment Variables (deployed) or .env.local (local).",
+        "UPSTOX_ANALYTICS_TOKEN is not configured in Cloudflare runtime Secrets (or .env.local for local dev).",
     };
   }
   return { token };
